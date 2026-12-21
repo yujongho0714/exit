@@ -93,7 +93,7 @@
           const d = B.pickText(p.pk);
           const photo = typeof PHOTOS !== 'undefined' ? PHOTOS[v.n] : '';
           const ride = p.o >= 0 ? `하원 차량 ${P.rows[p.o][2]} ${P.rows[p.o][3]}` : '하원 차량 안 탐';
-          const ck = `${date}|${v.n}`, done = !!chk.get()[ck];
+          const ck = `${date}|${v.n}|${v.ph}|${p.pk.t}|${d}`, done = !!chk.get()[ck];
           const fixed = typeof DATA !== 'undefined' && DATA[day] && ['230', '330', '430'].some(b => (DATA[day][b] || []).some(k => k.n === v.n));
           const li = document.createElement('li'); li.className = 'child-row' + (done ? ' checked' : '');
           li.innerHTML = `<input type="checkbox" id="${id}" ${done ? 'checked' : ''}><label for="${id}" class="child-label"><div class="child-info">
@@ -113,6 +113,7 @@
     }
     const first = sec.querySelector('.band');
     first ? sec.insertBefore(band, first) : sec.appendChild(band);
+    sec.querySelectorAll('.req-out').forEach(x => x.remove());
     if (state === 'ok' || state === 'neterr'){
       const missMap = {}; all.forEach(v => { if (v.miss && v.miss[date]) missMap[v.n] = v.miss[date]; });
       sec.querySelectorAll('.band:not(.req) .child-row').forEach(li => { const nm = li.querySelector('.child-name'); const m = nm && missMap[nm.textContent.trim()];
