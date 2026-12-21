@@ -1,12 +1,11 @@
 /* 하원 체크리스트 + 부모님 신청 연결
    부모님이 차량·픽업 신청 화면(check/bus-apply.html)에서 '돌봄·늘봄 픽업'으로 신청한 아이를
    그날 요일 화면 맨 위에 '신청 픽업' 칸으로 보여 줘요. 그날 빠진다고 한 아이도 같이 보여요.
-   기존 요일별 명단(DATA)은 건드리지 않아요. 비밀번호는 차량 신청 명단(PC)과 같아요. */
+   기존 요일별 명단(DATA)은 건드리지 않아요. 12/21 v3: 도장 계정(출결 앱과 같은 계정)으로 한 번 로그인하면 계속 열려요. */
 (function(){
   const CORE = 'https://yujongho0714.github.io/check/busreq-core.js?v=20261221g';
-  const PWK = 'jd2-busreq-pw';
   const W = ['월', '화', '수', '목', '금'];
-  let B = null, priv = null, all = [], weekOff = 0, state = 'loading', sig = '', fail = 0, total = 0;
+  let B = null, FB = null, all = [], ABS = [], weekOff = 0, state = 'loading', sig = '', fail = 0, total = 0;
   const CK = 'jd2-busreq-chk';   // 신청 픽업 체크 표시 (날짜|이름) — 다시 그려도 유지
   const chk = { get: () => { try { return JSON.parse(ls.get(CK) || '{}'); } catch(e){ return {}; } }, set: o => ls.set(CK, JSON.stringify(o)) };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -28,27 +27,42 @@
   const s = document.createElement('script'); s.src = CORE; s.onload = start; s.onerror = () => { state = 'err'; inject(); };
   document.head.appendChild(s);
 
+  async function fbInit(){
+    if (FB) return FB;
+    const C = await import('/movie/vault/common.js');
+    const [{ initializeApp, getApps }, A, F] = await Promise.all([C.fb('app'), C.fb('auth'), C.fb('firestore')]);
+    const app = getApps().find(x => x.name === 'buspick') || initializeApp(C.CFG, 'buspick');
+    FB = { A, F, auth: A.getAuth(app), db: F.getFirestore(app) }; return FB;
+  }
+  let timer = 0;
   async function start(){
-    B = window.BUSREQ;
-    const pw = ls.get(PWK);
-    if (pw){ try { priv = await B.adminKey(pw); } catch(e){ priv = null; } }
-    state = priv ? 'loading' : 'lock';
-    hook();
-    if (priv) await load();
-    inject();
-    setInterval(async () => { if (priv && !document.hidden){ await load(); } }, 30000);
+    B = window.BUSREQ; hook();
+    try { await fbInit(); } catch(e){ state = 'err'; inject(); return; }
+    FB.A.onAuthStateChanged(FB.auth, async u => {
+      if (!u || /@jungdo\.parent$/.test(u.email || '')){ state = 'lock'; all = []; inject(); return; }
+      state = 'loading'; inject(); await load(); inject();
+      if (!timer) timer = setInterval(async () => { if (state !== 'lock' && !document.hidden) await load(); }, 30000);
+    });
   }
   async function load(){
     try {
-      const r = await fetch(B.url(), { cache: 'no-store' }); if (!r.ok) throw 0;
-      const o = (await r.json()) || {}; const sg = JSON.stringify(o); if (sg === sig){ state = 'ok'; return; } sig = sg;
+      const { F, db } = FB;
+      const [rq, ab] = await Promise.all([F.getDocs(F.collection(db, 'busreq')), F.getDocs(F.collectionGroup(db, 'abs'))]);
+      const o = rq.docs.map(d => [d.id, d.data()]), ax = ab.docs.filter(d => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'absences').map(d => ({ kid: d.ref.parent.parent.id, d: d.id, ...d.data() })).filter(x => !x.cancel);
+      const sg = JSON.stringify([o, ax]); if (sg === sig){ state = 'ok'; return; } sig = sg;
       const out = []; let f = 0, n = 0;
-      for (const e of Object.values(o)){ n++; try { const v = await B.openAdmin(e, priv); if (v.v !== 2) throw 0; if (!v.cancel) out.push(v); } catch(err){ f++; } }
-      all = out; fail = f; total = n; state = 'ok';
+      for (const [id, e] of o){ n++; try { const v = JSON.parse(JSON.stringify(e)); if (v.v !== 2) throw 0; v.id = id; v.ph = id.slice(0, 4); if (!v.cancel) out.push(v); } catch(err){ f++; } }
+      if (!load.kids){ try { const st = await F.getDocs(F.collection(db, 'students')); load.kids = {}; st.docs.forEach(d => { const x = d.data(); if (x.vidKey) load.kids[x.vidKey] = x.name; }); } catch(e){} }
+      const names = { ...(load.kids || {}) }; o.forEach(([id, e]) => names[id] = names[id] || e.n);
+      ax.forEach(x => x.n = names[x.kid] || '');
+      all = out; ABS = ax; fail = f; total = n; state = 'ok';
       const c = chk.get(), cut = B.ymd(new Date(Date.now() - 14 * 864e5)); Object.keys(c).forEach(k => { if (k.split('|')[0] < cut) delete c[k]; }); chk.set(c);
       inject();
-    } catch(e){ state = 'neterr'; inject(); }
+    } catch(e){ state = e && e.code === 'permission-denied' ? 'lock' : 'neterr'; inject(); }
   }
+  /* 등록된 결석(병결·여행·기타)도 그날 '안 옴'으로 */
+  const ATYPE = { sick: '병결', travel: '여행', etc: '결석' };
+  const absOn = (id, date) => ABS.find(x => x.kid === id && x.d === date);
   function hook(){
     if (hook.done || typeof window.renderDay !== 'function') return; hook.done = 1;
     const orig = window.renderDay;
@@ -74,13 +88,14 @@
     band.querySelector('.wk').onclick = e => { const w = e.target.dataset.w; if (w == null) return; weekOff = w === '0' ? 0 : weekOff + +w; inject(); };
     if (state === 'err'){ band.insertAdjacentHTML('beforeend', '<div class="empty-note">신청 목록을 불러오지 못했어요 (인터넷 확인)</div>'); }
     else if (state === 'lock'){
-      band.insertAdjacentHTML('beforeend', '<div class="req-lock">신청 픽업을 보려면 차량 신청 명단 비밀번호를 한 번 넣어 주세요 <input type="password" placeholder="비밀번호"><button type="button">열기</button></div>');
-      const inp = band.querySelector('input'), go = async () => { try { priv = await B.adminKey(inp.value); ls.set(PWK, inp.value); state = 'loading'; await load(); inject(); } catch(e){ inp.value = ''; inp.placeholder = '비밀번호가 달라요'; } };
+      band.insertAdjacentHTML('beforeend', '<div class="req-lock">신청 픽업을 보려면 도장 계정으로 한 번 로그인해 주세요 <input type="email" placeholder="도장 계정 이메일" autocomplete="username"><input type="password" placeholder="비밀번호" autocomplete="current-password"><button type="button">열기</button></div>');
+      const [em, inp] = band.querySelectorAll('input'), go = async () => { try { await FB.A.signInWithEmailAndPassword(FB.auth, em.value.trim(), inp.value); } catch(e){ inp.value = ''; inp.placeholder = '로그인 실패 — 다시 넣어 주세요'; } };
       band.querySelector('.req-lock button').onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
     } else {
-      const picks = all.filter(v => (v.dates || []).includes(date)).map(v => ({ v, p: B.planOf(v, date) })).filter(x => x.p && x.p.k === 'pick')
+      const picks = all.filter(v => (v.dates || []).includes(date) && !absOn(v.id, date)).map(v => ({ v, p: B.planOf(v, date) })).filter(x => x.p && x.p.k === 'pick')
         .sort((a, b) => a.p.pk.t.localeCompare(b.p.pk.t) || a.v.n.localeCompare(b.v.n));
-      const miss = all.filter(v => v.miss && v.miss[date]);
+      const miss = all.filter(v => v.miss && v.miss[date] && !absOn(v.id, date));
+      const absd = ABS.filter(x => x.d === date && x.n);
       if (state === 'loading'){ band.insertAdjacentHTML('beforeend', '<div class="empty-note">신청 목록 불러오는 중</div>'); const f = sec.querySelector('.band'); f ? sec.insertBefore(band, f) : sec.appendChild(band); return; }
       if (state === 'neterr') band.insertAdjacentHTML('beforeend', '<div class="req-miss">인터넷이 끊겨 마지막으로 받은 목록을 보여 줘요. 빠진 아이가 있을 수 있어요</div>');
       if (fail) band.insertAdjacentHTML('beforeend', `<div class="req-miss"><b>신청 ${total}건 중 ${fail}건을 열지 못했어요.</b> 아래 명단에 빠진 아이가 있을 수 있으니 원장님 명단으로 확인하세요</div>`);
@@ -110,12 +125,13 @@
         const why = m => m.r === 'etc' ? m.t : (B.MISS.find(x => x[0] === m.r) || [, ''])[1].replace(' 다녀요', '');
         band.insertAdjacentHTML('beforeend', `<div class="req-miss">이날 안 온다고 한 아이: ${miss.map(v => `<b>${esc(v.n)}</b>(${esc(why(v.miss[date]))})`).join(', ')}</div>`);
       }
+      if (absd.length) band.insertAdjacentHTML('beforeend', `<div class="req-miss">결석 등록: ${absd.map(x => `<b>${esc(x.n)}</b>(${ATYPE[x.type] || '결석'})`).join(', ')}</div>`);
     }
     const first = sec.querySelector('.band');
     first ? sec.insertBefore(band, first) : sec.appendChild(band);
     sec.querySelectorAll('.req-out').forEach(x => x.remove());
     if (state === 'ok' || state === 'neterr'){
-      const missMap = {}; all.forEach(v => { if (v.miss && v.miss[date]) missMap[v.n] = v.miss[date]; });
+      const missMap = {}; all.forEach(v => { if (v.miss && v.miss[date]) missMap[v.n] = v.miss[date]; }); ABS.forEach(x => { if (x.d === date && x.n) missMap[x.n] = { r: 'etc', t: ATYPE[x.type] || '결석' }; });
       sec.querySelectorAll('.band:not(.req) .child-row').forEach(li => { const nm = li.querySelector('.child-name'); const m = nm && missMap[nm.textContent.trim()];
         if (m && !li.querySelector('.req-out')){ const t = document.createElement('div'); t.className = 'req-meta req-out'; t.style.cssText = 'color:#b91c1c;font-weight:700';
           t.textContent = `${B.md(date)} 안 온다고 신청함 (${m.r === 'etc' ? m.t : (B.MISS.find(x => x[0] === m.r) || [, ''])[1].replace(' 다녀요', '')})`; nm.closest('.child-info').appendChild(t); } });
