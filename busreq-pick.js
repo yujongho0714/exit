@@ -3,7 +3,7 @@
    그날 요일 화면 맨 위에 '신청 픽업' 칸으로 보여 줘요. 그날 빠진다고 한 아이도 같이 보여요.
    기존 요일별 명단(DATA)은 건드리지 않아요. 12/21 v3: 도장 계정(출결 앱과 같은 계정)으로 한 번 로그인하면 계속 열려요. */
 (function(){
-  const CORE = 'https://yujongho0714.github.io/check/busreq-core.js?v=20261221j';
+  const CORE = 'https://yujongho0714.github.io/check/busreq-core.js?v=20261221k';
   const W = ['월', '화', '수', '목', '금'];
   let B = null, FB = null, all = [], ABS = [], weekOff = 0, state = 'loading', sig = '', fail = 0, total = 0;
   const CK = 'jd2-busreq-chk';   // 신청 픽업 체크 표시 (날짜|이름) — 다시 그려도 유지
@@ -51,14 +51,14 @@
       const [rq, ab] = await Promise.all([F.getDocsFromServer(F.collection(db, 'busreq')), F.getDocsFromServer(F.collectionGroup(db, 'abs'))]);
       const o = rq.docs.map(d => [d.id, d.data()]), ax = ab.docs.filter(d => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'absences').map(d => ({ kid: d.ref.parent.parent.id, d: d.id, ...d.data() })).filter(x => !x.cancel);
       if (gen !== load.gen) return;
-      const sg = JSON.stringify([o, ax]); if (sg === sig){ if (state !== 'ok'){ state = 'ok'; inject(); } return; } sig = sg;
+      const sg = JSON.stringify([o, ax]); if (sg === sig){ if (state !== 'ok'){ state = 'ok'; inject(); } return; }
       const out = []; let f = 0, n = 0;
       for (const [id, e] of o){ n++; try { const v = JSON.parse(JSON.stringify(e)); if (v.v !== 2) throw 0; v.id = id; v.ph = id.slice(0, 4); if (!v.cancel) out.push(v); } catch(err){ f++; } }
       if (!load.kids){ try { const st = await F.getDocs(F.collection(db, 'students')); load.kids = {}; st.docs.forEach(d => { const x = d.data(); if (x.vidKey) load.kids[x.vidKey] = x.name; }); } catch(e){} }
       if (gen !== load.gen) return;
       const names = { ...(load.kids || {}) }; o.forEach(([id, e]) => names[id] = names[id] || e.n);
       ax.forEach(x => x.n = names[x.kid] || '');
-      all = out; ABS = ax; fail = f; total = n; state = 'ok';
+      all = out; ABS = ax; sig = sg; fail = f; total = n; state = 'ok';
       const c = chk.get(), cut = B.ymd(new Date(Date.now() - 14 * 864e5)); Object.keys(c).forEach(k => { if (k.split('|')[0] < cut) delete c[k]; }); chk.set(c);
       inject();
     } catch(e){ if (gen !== load.gen) return; state = e && e.code === 'permission-denied' ? 'lock' : 'neterr'; inject(); }
