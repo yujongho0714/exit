@@ -3,7 +3,7 @@
    그날 요일 화면 맨 위에 '신청 픽업' 칸으로 보여 줘요. 그날 빠진다고 한 아이도 같이 보여요.
    기존 요일별 명단(DATA)은 건드리지 않아요. 12/21 v3: 도장 계정(출결 앱과 같은 계정)으로 한 번 로그인하면 계속 열려요. */
 (function(){
-  const CORE = 'https://yujongho0714.github.io/check/busreq-core.js?v=20261221i';
+  const CORE = 'https://yujongho0714.github.io/check/busreq-core.js?v=20261221j';
   const W = ['월', '화', '수', '목', '금'];
   let B = null, FB = null, all = [], ABS = [], weekOff = 0, state = 'loading', sig = '', fail = 0, total = 0;
   const CK = 'jd2-busreq-chk';   // 신청 픽업 체크 표시 (날짜|이름) — 다시 그려도 유지
@@ -55,12 +55,13 @@
       const out = []; let f = 0, n = 0;
       for (const [id, e] of o){ n++; try { const v = JSON.parse(JSON.stringify(e)); if (v.v !== 2) throw 0; v.id = id; v.ph = id.slice(0, 4); if (!v.cancel) out.push(v); } catch(err){ f++; } }
       if (!load.kids){ try { const st = await F.getDocs(F.collection(db, 'students')); load.kids = {}; st.docs.forEach(d => { const x = d.data(); if (x.vidKey) load.kids[x.vidKey] = x.name; }); } catch(e){} }
+      if (gen !== load.gen) return;
       const names = { ...(load.kids || {}) }; o.forEach(([id, e]) => names[id] = names[id] || e.n);
       ax.forEach(x => x.n = names[x.kid] || '');
       all = out; ABS = ax; fail = f; total = n; state = 'ok';
       const c = chk.get(), cut = B.ymd(new Date(Date.now() - 14 * 864e5)); Object.keys(c).forEach(k => { if (k.split('|')[0] < cut) delete c[k]; }); chk.set(c);
       inject();
-    } catch(e){ state = e && e.code === 'permission-denied' ? 'lock' : 'neterr'; inject(); }
+    } catch(e){ if (gen !== load.gen) return; state = e && e.code === 'permission-denied' ? 'lock' : 'neterr'; inject(); }
   }
   /* 등록된 결석(병결·여행·기타)도 그날 '안 옴'으로 */
   const ATYPE = { sick: '병결', travel: '여행', etc: '결석' };
