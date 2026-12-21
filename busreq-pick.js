@@ -3,7 +3,7 @@
    그날 요일 화면 맨 위에 '신청 픽업' 칸으로 보여 줘요. 그날 빠진다고 한 아이도 같이 보여요.
    기존 요일별 명단(DATA)은 건드리지 않아요. 비밀번호는 차량 신청 명단(PC)과 같아요. */
 (function(){
-  const CORE = 'https://yujongho0714.github.io/check/busreq-core.js';
+  const CORE = 'https://yujongho0714.github.io/check/busreq-core.js?v=20261221c';
   const PWK = 'jd2-busreq-pw';
   const W = ['월', '화', '수', '목', '금'];
   let B = null, priv = null, all = [], weekOff = 0, state = 'loading', sig = '', fail = 0, total = 0;
