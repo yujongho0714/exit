@@ -6,7 +6,9 @@
   const CORE = 'https://yujongho0714.github.io/check/busreq-core.js';
   const PWK = 'jd2-busreq-pw';
   const W = ['월', '화', '수', '목', '금'];
-  let B = null, priv = null, all = [], weekOff = 0, state = 'loading', sig = '';
+  let B = null, priv = null, all = [], weekOff = 0, state = 'loading', sig = '', fail = 0, total = 0;
+  const CK = 'jd2-busreq-chk';   // 신청 픽업 체크 표시 (날짜|이름) — 다시 그려도 유지
+  const chk = { get: () => { try { return JSON.parse(ls.get(CK) || '{}'); } catch(e){ return {}; } }, set: o => ls.set(CK, JSON.stringify(o)) };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const ls = { get: k => { try { return localStorage.getItem(k); } catch(e){ return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch(e){} } };
 
@@ -40,9 +42,11 @@
     try {
       const r = await fetch(B.url(), { cache: 'no-store' }); if (!r.ok) throw 0;
       const o = (await r.json()) || {}; const sg = JSON.stringify(o); if (sg === sig){ state = 'ok'; return; } sig = sg;
-      const out = [];
-      for (const e of Object.values(o)){ try { const v = await B.openAdmin(e, priv); if (v.v === 2) out.push(v); } catch(err){} }
-      all = out; state = 'ok'; inject();
+      const out = []; let f = 0, n = 0;
+      for (const e of Object.values(o)){ n++; try { const v = await B.openAdmin(e, priv); if (v.v !== 2) throw 0; if (!v.cancel) out.push(v); } catch(err){ f++; } }
+      all = out; fail = f; total = n; state = 'ok';
+      const c = chk.get(), cut = B.ymd(new Date(Date.now() - 14 * 864e5)); Object.keys(c).forEach(k => { if (k.split('|')[0] < cut) delete c[k]; }); chk.set(c);
+      inject();
     } catch(e){ state = 'neterr'; inject(); }
   }
   function hook(){
@@ -78,8 +82,9 @@
         .sort((a, b) => a.p.pk.t.localeCompare(b.p.pk.t) || a.v.n.localeCompare(b.v.n));
       const miss = all.filter(v => v.miss && v.miss[date]);
       if (state === 'loading'){ band.insertAdjacentHTML('beforeend', '<div class="empty-note">신청 목록 불러오는 중</div>'); const f = sec.querySelector('.band'); f ? sec.insertBefore(band, f) : sec.appendChild(band); return; }
-      if (state === 'neterr') band.insertAdjacentHTML('beforeend', '<div class="empty-note">인터넷이 끊겨 마지막으로 받은 목록을 보여 줘요</div>');
-      if (!picks.length) band.insertAdjacentHTML('beforeend', '<div class="empty-note">이날 신청 픽업 없음</div>');
+      if (state === 'neterr') band.insertAdjacentHTML('beforeend', '<div class="req-miss">인터넷이 끊겨 마지막으로 받은 목록을 보여 줘요. 빠진 아이가 있을 수 있어요</div>');
+      if (fail) band.insertAdjacentHTML('beforeend', `<div class="req-miss"><b>신청 ${total}건 중 ${fail}건을 열지 못했어요.</b> 아래 명단에 빠진 아이가 있을 수 있으니 원장님 명단으로 확인하세요</div>`);
+      if (!picks.length && !fail && state !== 'neterr') band.insertAdjacentHTML('beforeend', '<div class="empty-note">이날 신청 픽업 없음</div>');
       else {
         const ul = document.createElement('ul'); ul.className = 'child-list';
         picks.forEach(({ v, p }, i) => {
@@ -88,13 +93,15 @@
           const d = B.pickText(p.pk);
           const photo = typeof PHOTOS !== 'undefined' ? PHOTOS[v.n] : '';
           const ride = p.o >= 0 ? `하원 차량 ${P.rows[p.o][2]} ${P.rows[p.o][3]}` : '하원 차량 안 탐';
-          const li = document.createElement('li'); li.className = 'child-row';
-          li.innerHTML = `<input type="checkbox" id="${id}"><label for="${id}" class="child-label"><div class="child-info">
+          const ck = `${date}|${v.n}`, done = !!chk.get()[ck];
+          const fixed = typeof DATA !== 'undefined' && DATA[day] && ['230', '330', '430'].some(b => (DATA[day][b] || []).some(k => k.n === v.n));
+          const li = document.createElement('li'); li.className = 'child-row' + (done ? ' checked' : '');
+          li.innerHTML = `<input type="checkbox" id="${id}" ${done ? 'checked' : ''}><label for="${id}" class="child-label"><div class="child-info">
             <div class="name-line"><span class="child-time">${esc(p.pk.t)}</span><span class="child-name">${esc(v.n)}</span><span class="grade-badge${grade ? '' : ' none'}">${esc(grade || '학년?')}</span></div>
             <div class="chips">${typeof buildChips === 'function' ? buildChips(d) : esc(d)}</div>
-            <div class="req-meta">${esc(P.name)} 수업 · ${esc(ride)}</div></div></label>
+            <div class="req-meta">${esc(P.name)} 수업 · ${esc(ride)}${v.memo ? ` · 메모: ${esc(v.memo)}` : ''}</div>${fixed ? '<div class="req-meta" style="color:#b0244f;font-weight:700">아래 요일 명단에도 있어요 — 한 번만 데리러 가세요</div>' : ''}</div></label>
             <div class="photo-box${photo ? ' has' : ''}">${photo ? `<img src="${photo}" alt="">` : '<span>사진 없음</span>'}</div>`;
-          li.querySelector('input').addEventListener('change', e => { li.classList.toggle('checked', e.target.checked); if (typeof updateProgress === 'function') updateProgress(); });
+          li.querySelector('input').addEventListener('change', e => { li.classList.toggle('checked', e.target.checked); const c = chk.get(); if (e.target.checked) c[ck] = Date.now(); else delete c[ck]; chk.set(c); if (typeof updateProgress === 'function') updateProgress(); });
           ul.appendChild(li);
         });
         band.appendChild(ul);
@@ -106,6 +113,12 @@
     }
     const first = sec.querySelector('.band');
     first ? sec.insertBefore(band, first) : sec.appendChild(band);
+    if (state === 'ok' || state === 'neterr'){
+      const missMap = {}; all.forEach(v => { if (v.miss && v.miss[date]) missMap[v.n] = v.miss[date]; });
+      sec.querySelectorAll('.band:not(.req) .child-row').forEach(li => { const nm = li.querySelector('.child-name'); const m = nm && missMap[nm.textContent.trim()];
+        if (m && !li.querySelector('.req-out')){ const t = document.createElement('div'); t.className = 'req-meta req-out'; t.style.cssText = 'color:#b91c1c;font-weight:700';
+          t.textContent = `${B.md(date)} 안 온다고 신청함 (${m.r === 'etc' ? m.t : (B.MISS.find(x => x[0] === m.r) || [, ''])[1].replace(' 다녀요', '')})`; nm.closest('.child-info').appendChild(t); } });
+    }
     if (typeof updateProgress === 'function') updateProgress();
   }
 })();
