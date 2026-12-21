@@ -3,7 +3,7 @@
    그날 요일 화면 맨 위에 '신청 픽업' 칸으로 보여 줘요. 그날 빠진다고 한 아이도 같이 보여요.
    기존 요일별 명단(DATA)은 건드리지 않아요. 12/21 v3: 도장 계정(출결 앱과 같은 계정)으로 한 번 로그인하면 계속 열려요. */
 (function(){
-  const CORE = 'https://yujongho0714.github.io/check/busreq-core.js?v=20261221h';
+  const CORE = 'https://yujongho0714.github.io/check/busreq-core.js?v=20261221i';
   const W = ['월', '화', '수', '목', '금'];
   let B = null, FB = null, all = [], ABS = [], weekOff = 0, state = 'loading', sig = '', fail = 0, total = 0;
   const CK = 'jd2-busreq-chk';   // 신청 픽업 체크 표시 (날짜|이름) — 다시 그려도 유지
@@ -39,17 +39,19 @@
     B = window.BUSREQ; hook();
     try { await fbInit(); } catch(e){ state = 'err'; inject(); return; }
     FB.A.onAuthStateChanged(FB.auth, async u => {
-      if (!u || /@jungdo\.parent$/.test(u.email || '')){ state = 'lock'; all = []; ABS = []; sig = ''; load.kids = null; inject(); return; }
+      if (!u || /@jungdo\.parent$/.test(u.email || '')){ state = 'lock'; all = []; ABS = []; sig = ''; load.kids = null; load.gen = (load.gen || 0) + 1; inject(); return; }
       state = 'loading'; inject(); await load(); inject();
       if (!timer) timer = setInterval(async () => { if (state !== 'lock' && !document.hidden) await load(); }, 30000);
     });
   }
   async function load(){
+    const gen = load.gen = (load.gen || 0) + 1;
     try {
       const { F, db } = FB;
       const [rq, ab] = await Promise.all([F.getDocsFromServer(F.collection(db, 'busreq')), F.getDocsFromServer(F.collectionGroup(db, 'abs'))]);
       const o = rq.docs.map(d => [d.id, d.data()]), ax = ab.docs.filter(d => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'absences').map(d => ({ kid: d.ref.parent.parent.id, d: d.id, ...d.data() })).filter(x => !x.cancel);
-      const sg = JSON.stringify([o, ax]); if (sg === sig){ state = 'ok'; return; } sig = sg;
+      if (gen !== load.gen) return;
+      const sg = JSON.stringify([o, ax]); if (sg === sig){ if (state !== 'ok'){ state = 'ok'; inject(); } return; } sig = sg;
       const out = []; let f = 0, n = 0;
       for (const [id, e] of o){ n++; try { const v = JSON.parse(JSON.stringify(e)); if (v.v !== 2) throw 0; v.id = id; v.ph = id.slice(0, 4); if (!v.cancel) out.push(v); } catch(err){ f++; } }
       if (!load.kids){ try { const st = await F.getDocs(F.collection(db, 'students')); load.kids = {}; st.docs.forEach(d => { const x = d.data(); if (x.vidKey) load.kids[x.vidKey] = x.name; }); } catch(e){} }
@@ -63,7 +65,7 @@
   /* 등록된 결석(병결·여행·기타)도 그날 '안 옴'으로 */
   const ATYPE = { sick: '병결', travel: '여행', etc: '결석' };
   const noonOf = d => { const t = B.parse(d); t.setHours(B.DEADLINE_H, 0, 0, 0); return +t; };
-  const absLate = x => (x.first || x.at) > noonOf(x.d);   // 정오 뒤 결석은 차량·픽업 명단에서 빼지 않음 (원장 PC와 같음)
+  const absLate = x => (x.first || x.at) >= noonOf(x.d);   // 정오 뒤 결석은 차량·픽업 명단에서 빼지 않음 (원장 PC와 같음)
   const absOn = (id, date) => ABS.find(x => x.kid === id && x.d === date && !absLate(x));
   function hook(){
     if (hook.done || typeof window.renderDay !== 'function') return; hook.done = 1;
