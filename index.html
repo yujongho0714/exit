@@ -679,7 +679,7 @@ function buildChips(d){
     if(p.startsWith('돌봄')) cls = 'dolbom';
     else if(p.startsWith('늘봄')) cls = 'neulbom';
     else if(p.startsWith('방과후')) cls = 'after';
-    out.push(`<span class="chip ${cls}">${p}</span>`);
+    out.push(`<span class="chip ${cls}">${String(p).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')}</span>`);
   }
   return out.join('');
 }
@@ -983,7 +983,7 @@ function buildViewRow(day, bandKey, kid, idx){
           <span class="child-name">${kid.n}</span>
           <span class="grade-badge${grade ? '' : ' none'}">${grade || '학년?'}</span>
         </div>
-        <div class="chips">${buildChips(kid.d)}${kid.ac ? `<span class="chip acad">🎹 ${kid.ac}</span>` : ''}</div>
+        <div class="chips">${buildChips(kid.d)}${kid.ac ? `<span class="chip acad">🎹 ${String(kid.ac).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')}</span>` : ''}</div>
       </div>
     </label>
     <button type="button" class="photo-box${photo ? ' has' : ''}">
@@ -1470,6 +1470,6 @@ init();
 
 
 
-<script src="busreq-pick.js?v=20261221i"></script>
+<script src="busreq-pick.js?v=20261223a"></script>
 <script src="https://yujongho0714.github.io/allinone/back-guard.js" defer></script>
 </body></html>

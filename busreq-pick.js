@@ -3,9 +3,10 @@
    그날 요일 화면 맨 위에 '신청 픽업' 칸으로 보여 줘요. 그날 빠진다고 한 아이도 같이 보여요.
    기존 요일별 명단(DATA)은 건드리지 않아요. 12/21 v3: 도장 계정(출결 앱과 같은 계정)으로 한 번 로그인하면 계속 열려요. */
 (function(){
-  const CORE = 'https://yujongho0714.github.io/check/busreq-core.js?v=20261221m';
+  const CORE = 'https://yujongho0714.github.io/check/busreq-core.js?v=20261223a';
   const W = ['월', '화', '수', '목', '금'];
-  let B = null, FB = null, all = [], ABS = [], weekOff = 0, state = 'loading', sig = '', fail = 0, total = 0;
+  let B = null, FB = null, all = [], ABS = [], weekOff = 0, state = 'loading', sig = '', fail = 0, failN = [], total = 0;
+  const plain = n => String(n || '').replace(/\([^)]*\)/g, '').replace(/\s+/g, '');
   const CK = 'jd2-busreq-chk';   // 신청 픽업 체크 표시 (날짜|이름) — 다시 그려도 유지
   const chk = { get: () => { try { return JSON.parse(ls.get(CK) || '{}'); } catch(e){ return {}; } }, set: o => ls.set(CK, JSON.stringify(o)) };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -40,8 +41,8 @@
     try { await fbInit(); } catch(e){ state = 'err'; inject(); return; }
     FB.A.onAuthStateChanged(FB.auth, async u => {
       if (!u || /@jungdo\.parent$/.test(u.email || '')){ state = 'lock'; all = []; ABS = []; sig = ''; load.kids = null; load.gen = (load.gen || 0) + 1; inject(); return; }
-      state = 'loading'; inject(); await load(); inject();
-      if (!timer) timer = setInterval(async () => { if (state !== 'lock' && !document.hidden) await load(); }, 30000);
+      state = 'loading'; try { inject(); await load(); inject(); } catch(e){ console.log('pick', e); }
+      if (!timer) timer = setInterval(async () => { try { if (state !== 'lock' && !document.hidden) await load(); } catch(e){ console.log('pick', e); } }, 30000);
     });
   }
   async function load(){
@@ -49,16 +50,18 @@
     try {
       const { F, db } = FB;
       const [rq, ab] = await Promise.all([F.getDocsFromServer(F.collection(db, 'busreq')), F.getDocsFromServer(F.collectionGroup(db, 'abs'))]);
-      const o = rq.docs.map(d => [d.id, d.data()]), ax = ab.docs.filter(d => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'absences').map(d => ({ kid: d.ref.parent.parent.id, d: d.id, ...d.data() })).filter(x => !x.cancel);
+      const o = rq.docs.map(d => [d.id, d.data()]), ax = ab.docs.filter(d => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'absences').map(d => ({ ...d.data(), kid: d.ref.parent.parent.id, d: d.id })).filter(x => !x.cancel && (!B.okAbs || B.okAbs(x)));
       if (gen !== load.gen) return;
       const sg = JSON.stringify([o, ax]); if (sg === sig){ if (state !== 'ok'){ state = 'ok'; inject(); } return; }
-      const out = []; let f = 0, n = 0;
-      for (const [id, e] of o){ n++; try { const v = JSON.parse(JSON.stringify(e)); if (v.v !== 2) throw 0; v.id = id; v.ph = id.slice(0, 4); if (!v.cancel) out.push(v); } catch(err){ f++; } }
-      if (!load.kids){ try { const st = await F.getDocs(F.collection(db, 'students')); load.kids = {}; st.docs.forEach(d => { const x = d.data(); if (x.vidKey) load.kids[x.vidKey] = x.name; }); } catch(e){} }
+      if (load.kids && o.some(([id]) => !load.kids[id]) && Date.now() - (load.kidsAt || 0) > 600000) load.kids = null;   // 새로 온 아이가 있으면 명단을 다시 받아요
+      if (!load.kids){ load.kidsAt = Date.now(); try { const st = await F.getDocs(F.collection(db, 'students')); load.kids = {}; st.docs.forEach(d => { const x = d.data(); if (x.vidKey) load.kids[x.vidKey] = plain(x.name); }); } catch(e){} }
       if (gen !== load.gen) return;
-      const names = { ...(load.kids || {}) }; o.forEach(([id, e]) => names[id] = names[id] || e.n);
+      const out = []; let n = 0; const f = [], K = load.kids || {};
+      for (const [id, e] of o){ n++; try { const v = JSON.parse(JSON.stringify(e)); if (v.v !== 2 || (B.isKid && !B.isKid(id)) || (B.okReq && !B.okReq(v))) throw 0; v.id = id; v.ph = id.slice(0, 4); if (v.cancel) continue;
+          v.sure = !!K[id]; v.n = K[id] || String(v.n || '') + '(명단 확인)'; out.push(v); } catch(err){ f.push(K[id] || '이름 확인 필요'); } }
+      const names = K;
       ax.forEach(x => x.n = names[x.kid] || '');
-      all = out; ABS = ax; sig = sg; fail = f; total = n; state = 'ok';
+      all = out; ABS = ax; sig = sg; fail = f.length; failN = f; total = n; state = 'ok';
       const c = chk.get(), cut = B.ymd(new Date(Date.now() - 14 * 864e5)); Object.keys(c).forEach(k => { if (k.split('|')[0] < cut) delete c[k]; }); chk.set(c);
       inject();
     } catch(e){ if (gen !== load.gen) return; state = e && e.code === 'permission-denied' ? 'lock' : 'neterr'; inject(); }
@@ -103,7 +106,7 @@
       const absd = ABS.filter(x => x.d === date && !absLate(x)), absLateD = ABS.filter(x => x.d === date && absLate(x));
       if (state === 'loading'){ band.insertAdjacentHTML('beforeend', '<div class="empty-note">신청 목록 불러오는 중</div>'); const f = sec.querySelector('.band'); f ? sec.insertBefore(band, f) : sec.appendChild(band); return; }
       if (state === 'neterr') band.insertAdjacentHTML('beforeend', '<div class="req-miss">인터넷이 끊겨 마지막으로 받은 목록을 보여 줘요. 빠진 아이가 있을 수 있어요</div>');
-      if (fail) band.insertAdjacentHTML('beforeend', `<div class="req-miss"><b>신청 ${total}건 중 ${fail}건을 열지 못했어요.</b> 아래 명단에 빠진 아이가 있을 수 있으니 원장님 명단으로 확인하세요</div>`);
+      if (fail) band.insertAdjacentHTML('beforeend', `<div class="req-miss"><b>신청 ${total}건 중 ${fail}건을 열지 못했어요.</b> ${esc(failN.join(', '))} — 데리러 가기 전에 확인하세요</div>`);
       if (!picks.length && !fail && state !== 'neterr') band.insertAdjacentHTML('beforeend', '<div class="empty-note">이날 신청 픽업 없음</div>');
       else {
         const ul = document.createElement('ul'); ul.className = 'child-list';
@@ -137,7 +140,7 @@
     first ? sec.insertBefore(band, first) : sec.appendChild(band);
     sec.querySelectorAll('.req-out').forEach(x => x.remove());
     if (state === 'ok' || state === 'neterr'){
-      const missMap = {}; all.forEach(v => { if (v.miss && v.miss[date]) missMap[v.n] = v.miss[date]; }); ABS.forEach(x => { if (x.d === date && x.n && !absLate(x)) missMap[x.n] = { r: 'etc', t: '결석' }; });
+      const missMap = {}; all.forEach(v => { if (v.sure && v.miss && v.miss[date]) missMap[v.n] = v.miss[date]; }); ABS.forEach(x => { if (x.d === date && x.n && !absLate(x)) missMap[x.n] = { r: 'etc', t: '결석' }; });
       sec.querySelectorAll('.band:not(.req) .child-row').forEach(li => { const nm = li.querySelector('.child-name'); const m = nm && missMap[nm.textContent.trim()];
         if (m && !li.querySelector('.req-out')){ const t = document.createElement('div'); t.className = 'req-meta req-out'; t.style.cssText = 'color:#b91c1c;font-weight:700';
           t.textContent = `${B.md(date)} 안 온다고 신청함 (${m.r === 'etc' ? m.t : (B.MISS.find(x => x[0] === m.r) || [, ''])[1].replace(' 다녀요', '')})`; nm.closest('.child-info').appendChild(t); } });
